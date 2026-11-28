@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 describe("visningen i chatten", () => {
   it("kraftsystem: piler, tabell med summene og av/på for komponenter og resultant", () => {
-    render(<EmbedApp payload={demoPayload("forces", "https://moment.no")} />);
+    render(<EmbedApp payload={demoPayload("forces", "https://mekintu.no")} />);
     expect(screen.getByRole("img", { name: /3 krefter og resultant 454,9 N/ })).toBeTruthy();
     const table = screen.getByRole("table");
     expect(within(table).getByText("ΣFx = 449,3 N")).toBeTruthy();
@@ -21,13 +21,13 @@ describe("visningen i chatten", () => {
 
   it("konstruksjon: lastes i storen uten skjulte tall, med opplagerkrefter og lenke ut", () => {
     const openLink = vi.fn();
-    render(<EmbedApp payload={demoPayload("gerber", "https://moment.no")} actions={{ openLink }} />);
+    render(<EmbedApp payload={demoPayload("gerber", "https://mekintu.no")} actions={{ openLink }} />);
     expect(useStore.getState().model?.asked).toEqual([]);
     const reactions = screen.getByRole("list", { name: "Opplagerkrefter" });
     expect(reactions.textContent).toContain("V = 13 kN");
     expect(reactions.textContent).toContain("M = 30 kNm");
     fireEvent.click(screen.getByRole("button", { name: "Åpne i appen" }));
-    expect(String(openLink.mock.calls[0]![0]).startsWith("https://moment.no/app#m=")).toBe(true);
+    expect(String(openLink.mock.calls[0]![0]).startsWith("https://mekintu.no/app#m=")).toBe(true);
   });
 
   it("feil og venting gir en kort melding i stedet for en figur", () => {

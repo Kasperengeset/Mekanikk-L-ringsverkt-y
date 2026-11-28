@@ -7,8 +7,10 @@
  */
 import { createHash } from "node:crypto";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { solveForceSystem, ForceSystemInput } from "../../../src/core/forces.js";
-import { Model } from "../../../src/core/schema.js";
+import { z } from "zod";
+import { solveForceSystem, ForceSystemInput, type ForceComponents } from "../../../src/core/forces.js";
+import { Member, Model, Node, Support, type PointLoad } from "../../../src/core/schema.js";
+import { validateModel } from "../../../src/core/validate.js";
 import { solve } from "../../../src/core/solver/index.js";
 import { forceFactor, lengthFactor } from "../../../src/core/units.js";
 import { formatNumber } from "../../../src/ui/format.js";
@@ -32,31 +34,72 @@ const EXPLAIN = "Forklar for studenten ut fra disse tallene. Ikke regn dem på n
 
 // ---------------------------------------------------------------- force_system
 
-export const forceSystemTool: ToolDefinition<typeof ForceSystemInput> = {
+/**
+ * Figuren i oppgaven (brakett, bjelke, mast …) uten lastene. Kreftene settes på som punktlaster i
+ * load_node, så appen kan tegne hele konstruksjonen slik webappens egen tolkning gjør.
+ */
+export const Figure = z
+  .strictObject({
+    nodes: z.array(Node).min(1).describe("Punktene i figuren: hjørner, endepunkter, opplagre og angrepspunktet, i units.length. y er kursets z (oppover)."),
+    members: z.array(Member).describe("Delene av konstruksjonen mellom punktene. kind = beam for stive deler (brakett, bjelke), truss for stenger, tau og wirer."),
+    supports: z.array(Support).describe("Opplagrene slik figuren viser dem, f.eks. fixed der braketten er festet i veggen."),
+    load_node: z.string().min(1).describe("Id til noden kreftene angriper i, f.eks. 'A'. En kraft med eget angrepspunkt (at) settes i noden på det punktet."),
+  })
+  .describe("Konstruksjonen slik den er tegnet i oppgaven, uten lastene (kreftene legges på automatisk). Fyll alltid ut når oppgaven har en figur av en konstruksjon.");
+
+export const ForceToolInput = ForceSystemInput.extend({ figure: Figure.optional() });
+export type ForceToolInput = z.infer<typeof ForceToolInput>;
+
+/** Bygger modellen av figuren med kreftene som punktlaster, eller sier hvorfor den ikke kan tegnes. */
+export function figureModel(input: ForceToolInput, forces: ForceComponents[]): { model: Model } | { problems: string[] } {
+  const fig = input.figure!;
+  const scale = Math.max(1, ...fig.nodes.flatMap((n) => [Math.abs(n.x), Math.abs(n.y)]));
+  const nodeAt = (p: { x: number; z: number }) => fig.nodes.find((n) => Math.abs(n.x - p.x) <= 1e-6 * scale && Math.abs(n.y - p.z) <= 1e-6 * scale)?.id;
+  const problems: string[] = [];
+  const loads: PointLoad[] = forces.map((f, k) => {
+    const spec = input.forces[k]!;
+    const node = spec.at ? nodeAt(spec.at) : fig.load_node;
+    if (!node) problems.push(`${f.id}: angrepspunktet (${spec.at!.x}, ${spec.at!.z}) er ikke en node i figuren.`);
+    return { id: f.id, type: "point", node: node ?? fig.load_node, P: f.magnitude, angle_deg: f.angle_deg };
+  });
+  if (!fig.nodes.some((n) => n.id === fig.load_node)) problems.push(`load_node «${fig.load_node}» er ikke en node i figuren.`);
+  if (problems.length) return { problems };
+  const parsed = Model.safeParse({ schemaVersion: 1, units: input.units, nodes: fig.nodes, members: fig.members, supports: fig.supports, loads });
+  if (!parsed.success) return { problems: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) };
+  const v = validateModel(parsed.data);
+  if (!v.ok) return { problems: v.issues.filter((i) => i.level === "error").map((i) => i.message) };
+  return { model: parsed.data };
+}
+
+export const forceSystemTool: ToolDefinition<typeof ForceToolInput> = {
   name: "force_system",
   title: "Kraftsystem: komponenter, resultant og moment",
   description: [
     "Bruk dette verktøyet hver gang en mekanikkoppgave handler om krefter som skal dekomponeres eller summeres: komponenter (Fx, Fz), resultant R, retning, moment om et punkt eller likevekt i et punkt, f.eks. «finn x- og z-komponentene og resultanten av F1, F2 og F3».",
     "Bruk det også når regningen virker enkel: tallene herfra er kontrollert, mens hoderegning ikke er det. Regn ikke komponenter eller resultanter selv; bygg forklaringen på svaret herfra. Ikke for bjelker, rammer og fagverk (bruk solve_structure).",
     "Akser som i kurset: x mot høyre, z oppover. Gi hver kraft slik oppgaven gir den: størrelse + vinkel fra +x, størrelse + retningsvektor (helning som 3:4, eller fra ett punkt til et annet), eller komponenter.",
+    "Har oppgaven en figur av en konstruksjon (brakett, bjelke, mast, krok …), fyll alltid ut figure med punktene, delene og opplagrene slik de er tegnet, med mål fra figuren. Da tegner Mekanikk-intuisjon hele konstruksjonen med kreftene på, ikke bare pilene. Er et mål ukjent, velg et rimelig mål som ser likt ut; tallene i svaret avhenger ikke av figuren.",
     "Står ikke retningen eller størrelsen i oppgaven, still studenten et spørsmål i stedet for å anta; verktøyet svarer med missing_fields.",
   ].join(" "),
-  inputSchema: ForceSystemInput,
+  inputSchema: ForceToolInput,
   ui: VIEW_URI,
   async run(input, ctx) {
     const denied = await ctx.consumeTask(`forces:${hash({ u: input.units, ids: input.forces.map((f) => f.id).sort() })}`);
     if (denied) return text(denied, { status: "denied", message: denied }, true);
-    const r = solveForceSystem(input);
+    const { figure, ...system } = input;
+    const r = solveForceSystem(system);
     const u = input.units.force;
     if (r.status === "missing") {
       const lines = r.missing.map((m) => `- ${m.field}: ${m.reason}`);
       return text(`Mangler opplysninger, spør studenten før du regner videre:\n${lines.join("\n")}`, { status: "missing", missing_fields: r.missing });
     }
     if (r.residual > RESIDUAL_LIMIT) return text(`Kontrollen feilet (residual ${r.residual}). Resultatet vises ikke.`, { status: "check_failed", residual: r.residual }, true);
-    const structured = { view: "forces", units: input.units, ...r };
+    const fig = figure ? figureModel(input, r.forces) : undefined;
+    const model = fig && "model" in fig ? fig.model : undefined;
+    const structured = { view: "forces", units: input.units, ...r, ...(model ? { model } : {}) };
     const url = forcesLink(ctx.origin, structured);
     const lines = [
-      `Interaktiv figur av kreftene (ta med denne lenken i svaret til studenten): ${url}`,
+      `Interaktiv figur av ${model ? "konstruksjonen med kreftene" : "kreftene"} (ta med denne lenken i svaret til studenten): ${url}`,
       "Løst med Mekanikk-intuisjon (deterministisk, kontrollert). Akser: x mot høyre, z oppover; vinkler mot klokka fra +x.",
       "Komponenter:",
       ...r.forces.map((f) => `- ${f.id}: ${f.id}x = ${fmt(f.Fx)} ${u}, ${f.id}z = ${fmt(f.Fz)} ${u} (|${f.id}| = ${fmt(f.magnitude)} ${u}, ${fmt(f.angle_deg)}°)`),
@@ -65,6 +108,9 @@ export const forceSystemTool: ToolDefinition<typeof ForceSystemInput> = {
         ? [`Moment om (${fmt(r.moment.about.x)}, ${fmt(r.moment.about.z)}) ${input.units.length}: M = ${fmt(r.moment.M)} ${u}${input.units.length} (positivt mot klokka).`]
         : []),
       r.equilibrium ? "Systemet er i likevekt (R = 0)." : "Systemet er ikke i likevekt (R ≠ 0).",
+      ...(fig && "problems" in fig
+        ? [`Figuren ble ikke tegnet (bare kreftene vises): ${fig.problems.join(" ")} Rett figure og kall verktøyet på nytt hvis konstruksjonen skal vises.`]
+        : []),
       `Har studenten ${ctx.origin}/app åpen og er innlogget, vises figuren der automatisk.`,
       EXPLAIN,
     ];

@@ -82,6 +82,14 @@ export function App() {
                 <div ref={figureRef}>{viewport && <StructureView model={model} result={result} viewport={viewport} />}</div>
                 {phase === "explore" && !hasCut && <p className="figure-hint muted">Klikk på et element for å snitte det og se kreftene inni i 3D.</p>}
               </section>
+              {forces && (
+                <section className="card figure-card" aria-label="Kraftsystemet" ref={forcesRef}>
+                  <div className="card-head">
+                    <h2 className="card-title">Kreftene dekomponert</h2>
+                  </div>
+                  <ForceSystemView result={forces.result} forceUnit={forces.units.force} lengthUnit={forces.units.length} width={forcesSize.width - 48} />
+                </section>
+              )}
               {phase === "explore" && <CutCard model={model} result={result} />}
               {phase === "explore" && viewport && <DiagramsView model={model} result={result} viewport={viewport} />}
             </>

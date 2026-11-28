@@ -45,7 +45,7 @@ describe("direktekoblingen: serveren", () => {
       .sign(privateKey);
     const publish = vi.fn(async () => {});
     const handler = createMcpHandler({ modules: [mechanics], verifyToken: createTokenVerifier("https://p.supabase.co", jwks), live: { publish }, log: () => {} });
-    const transport = new StreamableHTTPClientTransport(new URL("https://moment.no/mcp"), {
+    const transport = new StreamableHTTPClientTransport(new URL("https://mekintu.no/mcp"), {
       fetch: (url, init) => handler(new Request(url, init)),
       requestInit: { headers: { authorization: `Bearer ${token}` } },
     });
@@ -58,7 +58,7 @@ describe("direktekoblingen: serveren", () => {
 
 describe("direktekoblingen: appen", () => {
   it("en konstruksjon fra Claude lastes som modell, uten skjulte tall", () => {
-    expect(applyLivePayload(demoPayload("gerber", "https://moment.no"))).toBe(true);
+    expect(applyLivePayload(demoPayload("gerber", "https://mekintu.no"))).toBe(true);
     const s = useStore.getState();
     expect(s.model?.nodes.map((n) => n.id)).toEqual(["A", "H", "P", "C"]);
     expect(s.model?.asked).toEqual([]);
@@ -66,10 +66,19 @@ describe("direktekoblingen: appen", () => {
   });
 
   it("et kraftsystem vises i stedet for en modell", () => {
-    applyLivePayload(demoPayload("gerber", "https://moment.no"));
-    expect(applyLivePayload(demoPayload("forces", "https://moment.no"))).toBe(true);
+    applyLivePayload(demoPayload("gerber", "https://mekintu.no"));
+    expect(applyLivePayload(demoPayload("forces", "https://mekintu.no"))).toBe(true);
     const s = useStore.getState();
     expect(s.model).toBeNull();
+    expect(s.forces?.result.resultant.R).toBeCloseTo(454.9, 1);
+  });
+
+  it("et kraftsystem med figur tegner konstruksjonen og beholder dekomponeringen", () => {
+    const { model } = demoPayload("gerber", "https://mekintu.no") as { model: unknown };
+    expect(applyLivePayload({ ...demoPayload("forces", "https://mekintu.no"), model })).toBe(true);
+    const s = useStore.getState();
+    expect(s.model?.nodes.map((n) => n.id)).toEqual(["A", "H", "P", "C"]);
+    expect(s.phase).toBe("explore");
     expect(s.forces?.result.resultant.R).toBeCloseTo(454.9, 1);
   });
 
