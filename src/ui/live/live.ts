@@ -51,7 +51,13 @@ export function applyLivePayload(payload: unknown): boolean {
     return true;
   }
   if (p?.view === "forces" && p.units && Array.isArray(p.forces) && p.resultant) {
-    store.showForces({ units: p.units, result: p as unknown as ForcesView["result"] });
+    const forces = { units: p.units, result: p as unknown as ForcesView["result"] };
+    // Med figur (force_system med figure): konstruksjonen tegnes som i webappen, kraftsystemet under.
+    const figure = p.model === undefined ? undefined : Model.safeParse(p.model);
+    if (figure?.success) {
+      store.loadModel({ ...figure.data, asked: [] }, "explore");
+      useStore.setState({ forces });
+    } else store.showForces(forces);
     return true;
   }
   return false;

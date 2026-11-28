@@ -32,7 +32,7 @@ async function keys() {
 }
 
 async function connect(handler: (req: Request) => Promise<Response>, token?: string) {
-  const transport = new StreamableHTTPClientTransport(new URL("https://moment.no/mcp"), {
+  const transport = new StreamableHTTPClientTransport(new URL("https://mekintu.no/mcp"), {
     fetch: (url, init) => handler(new Request(url, init)),
     ...(token ? { requestInit: { headers: { authorization: `Bearer ${token}` } } } : {}),
   });
@@ -69,8 +69,8 @@ describe("MCP-serveren (åpen, lokal utvikling)", () => {
     const { resources } = await client.listResources();
     expect(resources).toEqual([expect.objectContaining({ uri: "ui://mekanikk/visning.html", mimeType: "text/html;profile=mcp-app" })]);
     const read = await client.readResource({ uri: "ui://mekanikk/visning.html" });
-    expect(read.contents[0]).toMatchObject({ mimeType: "text/html;profile=mcp-app", text: "<!doctype html><p>https://moment.no/mcp-ui/visning.html</p>" });
-    expect(loadAsset).toHaveBeenCalledWith("https://moment.no/mcp-ui/visning.html");
+    expect(read.contents[0]).toMatchObject({ mimeType: "text/html;profile=mcp-app", text: "<!doctype html><p>https://mekintu.no/mcp-ui/visning.html</p>" });
+    expect(loadAsset).toHaveBeenCalledWith("https://mekintu.no/mcp-ui/visning.html");
   });
 
   it("force_system: tre krefter som i Øving 1 (egen utgave av tallene)", async () => {
@@ -100,8 +100,53 @@ describe("MCP-serveren (åpen, lokal utvikling)", () => {
     expect(first).toContain("ta med denne lenken");
     const url = (r.structuredContent as { open_url: string }).open_url;
     expect(first).toContain(url);
-    expect(url.startsWith("https://moment.no/app#f=")).toBe(true);
+    expect(url.startsWith("https://mekintu.no/app#f=")).toBe(true);
     expect(forcesFromHash(new URL(url).hash)).toMatchObject({ view: "forces", resultant: { R: expect.closeTo(454.9, 1) } });
+  });
+
+  it("force_system med figure: konstruksjonen følger med, tallene er de samme", async () => {
+    const client = await connect(handler);
+    const figure = {
+      nodes: [{ id: "O", x: 0, y: 0 }, { id: "K", x: 0.3, y: 0 }, { id: "A", x: 0.3, y: 0.2 }],
+      members: [{ id: "m1", i: "O", j: "K", kind: "beam" }, { id: "m2", i: "K", j: "A", kind: "beam" }],
+      supports: [{ node: "O", type: "fixed" }],
+      load_node: "A",
+    };
+    const r = await client.callTool({
+      name: "force_system",
+      arguments: {
+        units: { length: "m", force: "N" },
+        forces: [
+          { id: "F1", magnitude: 600, angle_deg: 35 },
+          { id: "F2", magnitude: 500, direction: { dx: -4, dz: 3 } },
+          { id: "F3", magnitude: 800, direction: { dx: 0.2, dz: -0.4 } },
+        ],
+        figure,
+      },
+    });
+    const s = r.structuredContent as { view: string; resultant: { R: number }; model: { nodes: unknown[]; loads: { id: string; node: string; P: number; angle_deg: number }[] }; open_url: string };
+    expect(s.view).toBe("forces");
+    expect(s.resultant.R).toBeCloseTo(454.9, 1);
+    expect(s.model.nodes).toEqual(figure.nodes);
+    expect(s.model.loads.map((l) => [l.id, l.node, l.P])).toEqual([["F1", "A", 600], ["F2", "A", 500], ["F3", "A", 800]]);
+    expect(s.model.loads[1]!.angle_deg).toBeCloseTo(143.13, 2);
+    expect(textOf(r).split("\n")[0]).toContain("konstruksjonen med kreftene");
+    expect(forcesFromHash(new URL(s.open_url).hash)).toMatchObject({ model: { supports: [{ node: "O", type: "fixed" }] } });
+  });
+
+  it("force_system med ugyldig figure: kreftene vises likevel, og Claude får vite hva som er galt", async () => {
+    const client = await connect(handler);
+    const r = await client.callTool({
+      name: "force_system",
+      arguments: {
+        units: { length: "m", force: "N" },
+        forces: [{ id: "F1", magnitude: 600, angle_deg: 35 }],
+        figure: { nodes: [{ id: "O", x: 0, y: 0 }], members: [], supports: [], load_node: "A" },
+      },
+    });
+    expect(r.structuredContent).toMatchObject({ view: "forces", resultant: { R: 600 } });
+    expect((r.structuredContent as { model?: unknown }).model).toBeUndefined();
+    expect(textOf(r)).toMatch(/Figuren ble ikke tegnet.*load_node «A»/);
   });
 
   it("force_system: manglende retning gir missing_fields, ikke en antakelse", async () => {
@@ -119,7 +164,7 @@ describe("MCP-serveren (åpen, lokal utvikling)", () => {
     expect((r.structuredContent as { view: string }).view).toBe("structure");
     expect(s.reactions[0]).toMatchObject({ node: "A", V: expect.closeTo(17, 9), M: expect.closeTo(44, 9) });
     expect(s.equilibrium_residual).toBeLessThan(1e-6);
-    expect(s.open_url.startsWith("https://moment.no/app#m=")).toBe(true);
+    expect(s.open_url.startsWith("https://mekintu.no/app#m=")).toBe(true);
     expect(modelFromHash(new URL(s.open_url).hash)?.nodes).toEqual(FIXTURES.utkrager!.model.nodes);
     expect(textOf(r)).toContain("A: H = 0 kN, V = 17 kN, M = 44 kNm");
   });
@@ -147,9 +192,9 @@ describe("MCP-serveren (åpen, lokal utvikling)", () => {
   });
 
   it("GET og DELETE gir 405 (tilstandsløs), OPTIONS gir CORS", async () => {
-    expect((await handler(new Request("https://moment.no/mcp", { method: "GET" }))).status).toBe(405);
-    expect((await handler(new Request("https://moment.no/mcp", { method: "DELETE" }))).status).toBe(405);
-    const pre = await handler(new Request("https://moment.no/mcp", { method: "OPTIONS" }));
+    expect((await handler(new Request("https://mekintu.no/mcp", { method: "GET" }))).status).toBe(405);
+    expect((await handler(new Request("https://mekintu.no/mcp", { method: "DELETE" }))).status).toBe(405);
+    const pre = await handler(new Request("https://mekintu.no/mcp", { method: "OPTIONS" }));
     expect(pre.status).toBe(204);
     expect(pre.headers.get("access-control-allow-headers")).toContain("authorization");
   });
@@ -159,9 +204,9 @@ describe("MCP-serveren med OAuth", () => {
   it("uten token: 401 med WWW-Authenticate som peker på metadataene", async () => {
     const { jwks } = await keys();
     const handler = createMcpHandler({ modules: [mechanics], verifyToken: createTokenVerifier(SUPABASE_URL, jwks), log: () => {} });
-    const res = await handler(new Request("https://moment.no/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+    const res = await handler(new Request("https://mekintu.no/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
     expect(res.status).toBe(401);
-    expect(res.headers.get("www-authenticate")).toBe('Bearer resource_metadata="https://moment.no/.well-known/oauth-protected-resource/mcp"');
+    expect(res.headers.get("www-authenticate")).toBe('Bearer resource_metadata="https://mekintu.no/.well-known/oauth-protected-resource/mcp"');
   });
 
   it("feil utsteder eller utløpt token avvises; gyldig token gir brukeren til verktøyene", async () => {
@@ -169,7 +214,7 @@ describe("MCP-serveren med OAuth", () => {
     const consumeTask = vi.fn<Entitlements["consumeTask"]>(async () => ({ allowed: true, subscribed: false, used: 1, limit: 5 }));
     const handler = createMcpHandler({ modules: [mechanics], verifyToken: createTokenVerifier(SUPABASE_URL, jwks), entitlements: { consumeTask }, log: () => {} });
     const post = (token: string) =>
-      handler(new Request("https://moment.no/mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: "{}" }));
+      handler(new Request("https://mekintu.no/mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: "{}" }));
     expect((await post(await sign({}, { issuer: "https://annen.supabase.co/auth/v1" }))).status).toBe(401);
     const expired = await post(await sign({}, { expires: "-1m" }));
     expect(expired.status).toBe(401);
@@ -191,12 +236,12 @@ describe("MCP-serveren med OAuth", () => {
     const client = await connect(handler, await sign({}));
     const r = await client.callTool({ name: "solve_structure", arguments: asInput(FIXTURES.gerber!.model) });
     expect(r.isError).toBe(true);
-    expect(textOf(r)).toBe("Du har brukt ukens 5 gratis oppgaver (5 av 5). Kvoten fylles opp igjen mandag. Med abonnement er det ingen grense: https://moment.no/konto");
+    expect(textOf(r)).toBe("Du har brukt ukens 5 gratis oppgaver (5 av 5). Kvoten fylles opp igjen mandag. Med abonnement er det ingen grense: https://mekintu.no/konto");
   });
 
   it("metadataene peker på Supabase som autorisasjonsserver", () => {
-    expect(protectedResourceMetadata("https://moment.no/mcp", SUPABASE_URL)).toMatchObject({
-      resource: "https://moment.no/mcp",
+    expect(protectedResourceMetadata("https://mekintu.no/mcp", SUPABASE_URL)).toMatchObject({
+      resource: "https://mekintu.no/mcp",
       authorization_servers: [ISSUER],
       bearer_methods_supported: ["header"],
     });

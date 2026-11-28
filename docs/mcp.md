@@ -1,6 +1,6 @@
 # MCP-serveren
 
-Et tillegg til webappen (som har egen tolkning og veileder): studenter kan også bruke Mekanikk-intuisjon fra sin egen Claude: de legger til `https://<domene>/mcp` som egen
+Et tillegg til webappen (som har egen tolkning og veileder): studenter kan også bruke Mekanikk-intuisjon fra sin egen Claude: de legger til `https://mekintu.no/mcp` som egen
 connector, logger inn med brukeren sin hos oss, og Claude kaller verktøyene våre. Claude tolker oppgaven
 (betalt av studentens abonnement); alle tall kommer fra løseren i `src/core`.
 
@@ -58,7 +58,7 @@ Se visningen lokalt uten Claude: `pnpm dev`, så `http://localhost:5199/embed.ht
 
 ## Koble til Claude
 
-claude.ai → Innstillinger → Connectors → Legg til egen connector → `https://<domene>/mcp`. Claude
+claude.ai → Innstillinger → Connectors → Legg til egen connector → `https://mekintu.no/mcp`. Claude
 oppdager innloggingen selv (401 → metadata → Supabase), sender studenten til `/oauth/samtykke`, og
 verktøyene dukker opp i chatten. Claude Free tillater én egen connector.
 

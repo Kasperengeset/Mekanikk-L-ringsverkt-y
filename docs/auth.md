@@ -22,8 +22,8 @@ Uten `VITE_SUPABASE_URL` og `VITE_SUPABASE_PUBLISHABLE_KEY` er innloggingen av o
 3. **Nøklene.** Under Project Settings → API keys: kopier *Project URL*, en *publishable key* og en
    *secret key*.
 4. **Adressene.** Under Authentication → URL Configuration:
-   - Site URL: `https://mekanikk-l-ringsverkt-y.vercel.app` (eller det egne domenet).
-   - Redirect URLs: `https://mekanikk-l-ringsverkt-y.vercel.app/**` og `http://localhost:5199/**`.
+   - Site URL: `https://mekintu.no`. OAuth-samtykket ligger på Site URL + `/oauth/samtykke`.
+   - Redirect URLs: `https://mekintu.no/**`, `https://mekanikk-l-ringsverkt-y.vercel.app/**` og `http://localhost:5199/**`.
 5. **E-post.** Supabase sin innebygde e-post er sterkt begrenset (noen få e-poster i timen) og bare
    ment for testing. Før studentene slippes inn: sett opp egen SMTP under Authentication → Emails
    (f.eks. Resend eller Postmark), og oversett malen «Magic Link» til norsk.

@@ -60,7 +60,7 @@ pnpm eval:interpret --examples --consistency never   # måling av tolkningen (ko
 - **Design:** visningen følger designet i `docs/design/Mekanikk-intuisjon.html`. Kremhvit side, hvite
   kort, mørkebrunt og oransje, Inter og Newsreader. Skriftene ligger i `public/fonts/` (OFL), så appen
   henter ingenting fra Google. Bare lyst tema.
-- **Publisert:** https://mekanikk-l-ringsverkt-y.vercel.app
+- **Publisert:** https://mekintu.no (mekintu.com og www sender videre; https://mekanikk-l-ringsverkt-y.vercel.app virker fortsatt)
 - **MCP som tillegg:** `/mcp` med OAuth mot Supabase, `force_system` og `solve_structure`, ukekvote og
   abonnement, og visning i Claude-chatten (MCP Apps). Webappen med tolkning og veileder er hovedveien.
   Se `docs/mcp.md`.

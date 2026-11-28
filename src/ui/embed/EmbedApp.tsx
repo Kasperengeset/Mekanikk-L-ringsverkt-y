@@ -21,7 +21,7 @@ import "./embed.css";
 /** Det verktøyene sender som structuredContent (se server/modules/mechanics/tools.ts). */
 export type EmbedPayload =
   | { view: "structure"; model: unknown; open_url?: string }
-  | ({ view: "forces"; units: { force: string; length: string } } & Pick<ForceSystemResult, "forces" | "resultant" | "moment" | "equilibrium">)
+  | ({ view: "forces"; units: { force: string; length: string }; model?: unknown } & Pick<ForceSystemResult, "forces" | "resultant" | "moment" | "equilibrium">)
   | { view?: undefined; status?: string; message?: string };
 
 export interface EmbedActions {
@@ -53,7 +53,10 @@ export function EmbedApp({ payload, actions = {}, pending = false }: { payload: 
       {!payload ? (
         <p className="embed-empty muted">{pending ? "Regner …" : "Venter på resultatet …"}</p>
       ) : payload.view === "forces" ? (
-        <ForceSystemView result={payload} forceUnit={payload.units.force} lengthUnit={payload.units.length} width={size.width} />
+        <>
+          {payload.model !== undefined && <StructureEmbed model={payload.model} />}
+          <ForceSystemView result={payload} forceUnit={payload.units.force} lengthUnit={payload.units.length} width={size.width} />
+        </>
       ) : payload.view === "structure" ? (
         <StructureEmbed model={payload.model} />
       ) : (
