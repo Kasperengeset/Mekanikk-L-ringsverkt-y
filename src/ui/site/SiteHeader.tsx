@@ -11,10 +11,10 @@ export function SiteHeader({ children }: { children?: ReactNode }) {
   return (
     <header className="app-header">
       <div className="app-header-inner">
-        <a className="brand" href="/" onClick={linkClick("/")} aria-label="Mekanikk-intuisjon, til forsiden">
+        <a className="brand" href="/" onClick={linkClick("/")} aria-label="mekintu, til forsiden">
           <BrandMark />
           <span className="brand-name">
-            Mekanikk-<span>intuisjon</span>
+            mek<span>intu</span>
           </span>
         </a>
         <nav className="site-nav" aria-label="Hovedmeny">
@@ -48,7 +48,7 @@ export function SiteFooter() {
   return (
     <footer className="site-footer">
       <div className="site-footer-inner">
-        <span>Mekanikk-intuisjon · statikk for byggstudenter</span>
+        <span>mekintu · statikk for byggstudenter</span>
         <a href="/personvern" onClick={linkClick("/personvern")}>
           Personvern
         </a>

@@ -80,7 +80,7 @@ export const forceSystemTool: ToolDefinition<typeof ForceToolInput> = {
     "Bruk dette verktøyet hver gang en mekanikkoppgave handler om krefter som skal dekomponeres eller summeres: komponenter (Fx, Fz), resultant R, retning, moment om et punkt eller likevekt i et punkt, f.eks. «finn x- og z-komponentene og resultanten av F1, F2 og F3».",
     "Bruk det også når regningen virker enkel: tallene herfra er kontrollert, mens hoderegning ikke er det. Regn ikke komponenter eller resultanter selv; bygg forklaringen på svaret herfra. Ikke for bjelker, rammer og fagverk (bruk solve_structure).",
     "Akser som i kurset: x mot høyre, z oppover. Gi hver kraft slik oppgaven gir den: størrelse + vinkel fra +x, størrelse + retningsvektor (helning som 3:4, eller fra ett punkt til et annet), eller komponenter.",
-    "Har oppgaven en figur av en konstruksjon (brakett, bjelke, mast, krok …), fyll alltid ut figure med punktene, delene og opplagrene slik de er tegnet, med mål fra figuren. Da tegner Mekanikk-intuisjon hele konstruksjonen med kreftene på, ikke bare pilene. Er et mål ukjent, velg et rimelig mål som ser likt ut; tallene i svaret avhenger ikke av figuren.",
+    "Har oppgaven en figur av en konstruksjon (brakett, bjelke, mast, krok …), fyll alltid ut figure med punktene, delene og opplagrene slik de er tegnet, med mål fra figuren. Da tegner mekintu hele konstruksjonen med kreftene på, ikke bare pilene. Er et mål ukjent, velg et rimelig mål som ser likt ut; tallene i svaret avhenger ikke av figuren.",
     "Står ikke retningen eller størrelsen i oppgaven, still studenten et spørsmål i stedet for å anta; verktøyet svarer med missing_fields.",
   ].join(" "),
   inputSchema: ForceToolInput,
@@ -102,12 +102,15 @@ export const forceSystemTool: ToolDefinition<typeof ForceToolInput> = {
     const url = forcesLink(ctx.origin, structured);
     const lines = [
       `Interaktiv figur av ${model ? "konstruksjonen med kreftene" : "kreftene"} (ta med denne lenken i svaret til studenten): ${url}`,
-      "Løst med Mekanikk-intuisjon (deterministisk, kontrollert). Akser: x mot høyre, z oppover; vinkler mot klokka fra +x.",
+      "Løst med mekintu (deterministisk, kontrollert). Akser: x mot høyre, z oppover; vinkler mot klokka fra +x.",
       "Komponenter:",
       ...r.forces.map((f) => `- ${f.id}: ${f.id}x = ${fmt(f.Fx)} ${u}, ${f.id}z = ${fmt(f.Fz)} ${u} (|${f.id}| = ${fmt(f.magnitude)} ${u}, ${fmt(f.angle_deg)}°)`),
       `Resultant: Rx = ΣFx = ${fmt(r.resultant.Rx)} ${u}, Rz = ΣFz = ${fmt(r.resultant.Rz)} ${u}, R = √(Rx² + Rz²) = ${fmt(r.resultant.R)} ${u}, retning ${fmt(r.resultant.angle_deg)}° fra +x.`,
       ...(r.moment
-        ? [`Moment om (${fmt(r.moment.about.x)}, ${fmt(r.moment.about.z)}) ${input.units.length}: M = ${fmt(r.moment.M)} ${u}${input.units.length} (positivt mot klokka).`]
+        ? [
+            `Moment om (${fmt(r.moment.about.x)}, ${fmt(r.moment.about.z)}) ${input.units.length}: M = ΣM = ${fmt(r.moment.M)} ${u}${input.units.length} (positivt mot klokka).` +
+              (Math.abs(r.moment.M) > 0 ? ` Om et dreiepunkt der: ikke i momentlikevekt, ${r.moment.M > 0 ? "dreier mot klokka" : "dreier med klokka"}.` : " Momentlikevekt om punktet."),
+          ]
         : []),
       ...(r.rotated
         ? [
@@ -124,7 +127,11 @@ export const forceSystemTool: ToolDefinition<typeof ForceToolInput> = {
               ".",
           ]
         : []),
-      r.equilibrium ? "Systemet er i likevekt (R = 0)." : "Systemet er ikke i likevekt (R ≠ 0).",
+      r.equilibrium
+        ? "Systemet er i likevekt (R = 0)."
+        : r.moment
+          ? `R ≠ 0: kreftene alene er ikke i likevekt. Står legemet i et ledd i momentpunktet, tar leddet opp R; da avgjør bare momentet om det dreier. For hvor en kraft må flyttes, bruk solve_equilibrium med en ukjent av type position.`
+          : "Systemet er ikke i likevekt (R ≠ 0).",
       ...(fig && "problems" in fig
         ? [`Figuren ble ikke tegnet (bare kreftene vises): ${fig.problems.join(" ")} Rett figure og kall verktøyet på nytt hvis konstruksjonen skal vises.`]
         : []),
@@ -248,7 +255,7 @@ function structureText(s: StructureSummary, model: Model): string {
   const det = s.determinacy.classification === "determinate" ? "statisk bestemt" : `statisk ubestemt (n = ${s.determinacy.n_s})`;
   const lines = [
     `Interaktiv figur med diagrammer og snitt i 3D (ta med denne lenken i svaret til studenten): ${s.open_url}`,
-    `Løst med Mekanikk-intuisjon (deterministisk; likevekt kontrollert, relativ residual ${s.equilibrium_residual.toExponential(1)}). Konstruksjonen er ${det}.`,
+    `Løst med mekintu (deterministisk; likevekt kontrollert, relativ residual ${s.equilibrium_residual.toExponential(1)}). Konstruksjonen er ${det}.`,
     `Opplagerkrefter (H positiv mot høyre, V positiv oppover, M positivt mot klokka):`,
     ...s.reactions.map((r) => `- ${r.node}: H = ${val(r.H)} ${F}, V = ${val(r.V)} ${F}${supports.get(r.node) === "fixed" ? `, M = ${val(r.M)} ${F}${L}` : ""}`),
     "Største og minste snittkrefter per element (x målt fra elementets i-ende):",
@@ -327,7 +334,7 @@ export const mechanics: SubjectModule = {
   id: "mechanics",
   title: "Mekanikk (statikk)",
   instructions: [
-    "Mekanikk-intuisjon gir verifiserte beregninger for statikk på nivå med TKT4116 Mekanikk 1 ved NTNU.",
+    "mekintu gir verifiserte beregninger for statikk på nivå med TKT4116 Mekanikk 1 ved NTNU.",
     "Når studenten spør om en mekanikkoppgave, skal tallene alltid komme fra verktøyene, også når regningen er enkel. Kall verktøyet før du regner noe selv:",
     "force_system for kjente krefter (dekomponering, også langs et skråplan, resultant og angrepslinje, moment);",
     "solve_equilibrium for ukjente krefter på frie legemer (skråplan, kabler, friksjon, velting, tau over trommel, flere legemer);",
@@ -343,7 +350,7 @@ export const mechanics: SubjectModule = {
   resources: [
     {
       uri: VIEW_URI,
-      name: "Mekanikk-intuisjon: visning",
+      name: "mekintu: visning",
       description: "Interaktiv figur av kraftsystemet eller konstruksjonen, med diagrammer og snitt i 3D.",
       path: "/mcp-ui/visning.html",
     },

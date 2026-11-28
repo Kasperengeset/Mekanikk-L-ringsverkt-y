@@ -40,7 +40,7 @@ export function protectedResourceMetadata(resource: string, supabaseUrl: string)
     authorization_servers: [issuerOf(supabaseUrl)],
     bearer_methods_supported: ["header"],
     scopes_supported: ["email"],
-    resource_name: "Mekanikk-intuisjon",
+    resource_name: "mekintu",
   };
 }
 

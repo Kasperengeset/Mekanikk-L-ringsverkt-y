@@ -73,7 +73,26 @@ export const fetchAsset: AssetLoader = (url) => {
   return hit;
 };
 
-export const SERVER_INFO = { name: "mekanikk-intuisjon", version: "0.2.0" };
+export const SERVER_INFO = { name: "mekintu", version: "0.2.0" };
+
+/**
+ * Formen på argumentene uten innholdet: feltnavn, antall elementer i lister og hvilke felt som er
+ * med i objekter (to nivåer), f.eks. «units{…}, forces[3], figure{nodes[3], members[2]}». Ingen tall eller
+ * tekst fra oppgaven havner i loggen, men vi ser hvordan Claude fyller ut verktøyet.
+ */
+export function argShape(value: unknown, depth = 0): string {
+  if (Array.isArray(value)) {
+    const first = value[0];
+    const inner = depth < 2 && first && typeof first === "object" && !Array.isArray(first) ? `:${argShape(first, depth + 1)}` : "";
+    return `[${value.length}${inner}]`;
+  }
+  if (value && typeof value === "object") {
+    if (depth >= 3) return "{…}";
+    const parts = Object.entries(value as Record<string, unknown>).map(([k, v]) => (v && typeof v === "object" ? `${k}${argShape(v, depth + 1)}` : k));
+    return `{${parts.join(", ")}}`;
+  }
+  return "";
+}
 
 export function buildServer(modules: SubjectModule[], ctx: ToolContext, loadAsset: AssetLoader = fetchAsset): McpServer {
   const server = new McpServer(SERVER_INFO, { instructions: modules.map((m) => m.instructions).join("\n\n") });
@@ -88,7 +107,12 @@ export function buildServer(modules: SubjectModule[], ctx: ToolContext, loadAsse
           annotations: { readOnlyHint: true, openWorldHint: false },
           ...(tool.ui ? { _meta: { ui: { resourceUri: tool.ui }, "ui/resourceUri": tool.ui } } : {}),
         },
-        async (input: unknown) => tool.run(input as never, ctx),
+        async (input: unknown) => {
+          const result = await tool.run(input as never, ctx);
+          const status = (result.structuredContent as { status?: unknown } | undefined)?.status;
+          console.info(`mcp: ${tool.name} → ${typeof status === "string" ? status : result.isError ? "error" : "ok"}`);
+          return result;
+        },
       );
     }
     for (const r of m.resources ?? []) {
@@ -144,7 +168,7 @@ export function createMcpHandler(deps: McpHandlerDeps): (req: Request) => Promis
     if (deps.verifyToken) {
       const metadata = resourceMetadataUrl(origin);
       const token = bearerToken(req);
-      if (!token) return jsonRpcError(401, "Logg inn for å bruke Mekanikk-intuisjon.", { "www-authenticate": `Bearer resource_metadata="${metadata}"` });
+      if (!token) return jsonRpcError(401, "Logg inn for å bruke mekintu.", { "www-authenticate": `Bearer resource_metadata="${metadata}"` });
       try {
         user = await deps.verifyToken(token);
       } catch {
@@ -174,7 +198,9 @@ export function createMcpHandler(deps: McpHandlerDeps): (req: Request) => Promis
       .json()
       .catch(() => undefined)) as { method?: string; params?: { name?: string } } | { method?: string; params?: { name?: string } }[] | undefined;
     for (const m of Array.isArray(body) ? body : body ? [body] : []) {
-      if (m.method) console.info(`mcp: ${m.method}${m.method === "tools/call" && m.params?.name ? ` ${m.params.name}` : ""}${user ? " (innlogget)" : ""}`);
+      if (!m.method) continue;
+      const call = m.method === "tools/call" && m.params?.name ? ` ${m.params.name} ${argShape((m.params as { arguments?: unknown }).arguments ?? {})}` : "";
+      console.info(`mcp: ${m.method}${call}${user ? " (innlogget)" : ""}`);
     }
 
     const server = buildServer(deps.modules, ctx, deps.loadAsset);

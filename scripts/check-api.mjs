@@ -40,7 +40,7 @@ const checks = {
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "check-api", version: "1" } } }),
       }),
     method: "POST",
-    ok: (res, json) => res.status === 200 && json?.result?.serverInfo?.name === "mekanikk-intuisjon",
+    ok: (res, json) => res.status === 200 && json?.result?.serverInfo?.name === "mekintu",
     describe: (json) => `initialize svarer (${json.result.serverInfo.name} ${json.result.serverInfo.version})`,
   },
   "oauth-protected-resource": {

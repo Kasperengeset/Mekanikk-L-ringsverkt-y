@@ -15,7 +15,7 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l));
 
-const app = new App({ name: "Mekanikk-intuisjon", version: "0.3.0" }, {}, { autoResize: true });
+const app = new App({ name: "mekintu", version: "0.3.0" }, {}, { autoResize: true });
 app.ontoolinput = () => {
   pending = true;
   emit();

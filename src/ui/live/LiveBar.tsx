@@ -13,7 +13,7 @@ export function LiveBar() {
       <span className="live-dot" aria-hidden="true" />
       <span>
         {following
-          ? "Følger Claude: det du regner på med Mekanikk-intuisjon i Claude, vises her automatisk."
+          ? "Følger Claude: det du regner på med mekintu i Claude, vises her automatisk."
           : "Resultater fra Claude vises ikke her nå."}
       </span>
       <button type="button" className="btn-link" onClick={() => setFollowing(!following)}>

@@ -1,4 +1,4 @@
-# Mekanikk-intuisjonsverktøy
+# mekintu
 
 Interaktivt læringsverktøy for 2D-statikk. Studenten laster opp en oppgave, Claude lager en strukturert
 modell av den, og alt som vises, regnes deterministisk fra modellen. Som tillegg finnes en MCP-server

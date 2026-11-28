@@ -1,6 +1,6 @@
 /**
  * Direktekoblingen i webappen: når studenten er innlogget og har /app åpen, vises det Claude regner på med
- * Mekanikk-intuisjon her automatisk (konstruksjon eller kraftsystem). Serveren skriver raden
+ * mekintu her automatisk (konstruksjon eller kraftsystem). Serveren skriver raden
  * (server/platform/live.ts); her følges den i sanntid (followLiveViews).
  */
 import { useEffect } from "react";

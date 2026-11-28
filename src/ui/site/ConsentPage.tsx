@@ -1,5 +1,5 @@
 /**
- * /oauth/samtykke: når studenten kobler Claude til Mekanikk-intuisjon, sender Supabase hit med
+ * /oauth/samtykke: når studenten kobler Claude til mekintu, sender Supabase hit med
  * ?authorization_id=…. Studenten logger inn (hvis nødvendig) og godkjenner; da får Claude tilgang til
  * verktøyene på studentens vegne. Supabase OAuth 2.1 Server, se server/platform/oauth.ts.
  */
@@ -54,7 +54,7 @@ export function ConsentPage() {
   else if (status === "signedOut")
     body = (
       <>
-        <p>Logg inn for å koble Claude til Mekanikk-intuisjon. Har du ikke bruker, opprettes den nå.</p>
+        <p>Logg inn for å koble Claude til mekintu. Har du ikke bruker, opprettes den nå.</p>
         <LoginForm next={`${path}${search}`} />
       </>
     );
@@ -64,7 +64,7 @@ export function ConsentPage() {
     body = (
       <>
         <p>
-          <strong>{details.clientName}</strong> vil bruke Mekanikk-intuisjon på dine vegne{details.email ? ` (${details.email})` : ""}. Den kan regne med
+          <strong>{details.clientName}</strong> vil bruke mekintu på dine vegne{details.email ? ` (${details.email})` : ""}. Den kan regne med
           verktøyene våre og bruke kvoten din.
         </p>
         {details.scopes.length > 0 && (

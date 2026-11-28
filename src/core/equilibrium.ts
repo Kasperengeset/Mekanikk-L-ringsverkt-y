@@ -40,12 +40,17 @@ export const EquilibriumInput = z.strictObject({
     .array(ForceSpec.extend({ body: BodyRef }))
     .default([])
     .describe("Kjente krefter, f.eks. tyngden W (rett ned, i tyngdepunktet) og påførte krefter. Stive legemer trenger angrepspunkt (at)."),
+  moment_about: Point.default({ x: 0, z: 0 }).describe("Punktet momentlikevekten skrives om (standard origo). Velg dreiepunktet, f.eks. leddet i en vektstang: da viser svaret netto moment om det hvis legemet ikke er i likevekt."),
   known_moments: z.array(z.strictObject({ id: z.string().min(1), body: BodyRef, M: Num.describe("Positivt mot klokka.") })).default([]),
   unknowns: z
     .array(
       z.strictObject({
         id: z.string().min(1).describe("Navn, f.eks. 'NAC' eller 'P'."),
-        type: z.enum(["force", "force_xz", "moment"]).describe("force: ukjent størrelse langs kjent retning (stav, kabel, tau, kraft med kjent retning). force_xz: ukjent x- og z-komponent (leddlager, ledd); gir id.x og id.z. moment: ukjent moment (innspenning)."),
+        type: z
+          .enum(["force", "force_xz", "moment", "position"])
+          .describe("force: ukjent størrelse langs kjent retning (stav, kabel, tau, kraft med kjent retning). force_xz: ukjent x- og z-komponent (leddlager, ledd); gir id.x og id.z. moment: ukjent moment (innspenning). position: hvor langt en kjent kraft må flyttes (langs along fra sitt angrepspunkt) for likevekt, f.eks. «hvor må lasten flyttes for at stanga ikke skal dreie»."),
+        force: z.string().min(1).optional().describe("Bare for position: id til den kjente kraften som flyttes."),
+        along: Dir.optional().describe("Bare for position: retningen kraften flyttes i (standard +x). Positiv verdi = flyttet i denne retningen."),
         dir: Dir.optional().describe("Retningen positiv verdi virker i, på (første) legeme. For kabler og tau: fra festepunktet langs kabelen, så strekk er positivt."),
         at: Point.optional().describe("Angrepspunkt (x, z). Trengs for stive legemer."),
         body: BodyRef,
@@ -101,7 +106,7 @@ export interface SolvedUnknown {
   /** For krefter: komponentene i x og z, på (første) legeme. */
   Fx?: number;
   Fz?: number;
-  kind: "force" | "moment";
+  kind: "force" | "moment" | "position";
   body: string;
   between?: [string, string];
 }
@@ -143,7 +148,9 @@ function unitOf(d: z.infer<typeof Dir> | undefined): { x: number; z: number } | 
 
 interface Column {
   id: string;
-  kind: "force" | "moment";
+  kind: "force" | "moment" | "position";
+  /** For position: momentbidraget per lengdeenhet flytting. */
+  mcoef?: number;
   ex: number;
   ez: number;
   at?: { x: number; z: number };
@@ -172,14 +179,15 @@ export function solveEquilibrium(input: EquilibriumInput): EquilibriumOutcome {
   const needsPoint = (bodies: [string, number][]) => bodies.some(([b]) => !particle.get(b));
 
   // --- Kjente krefter og momenter
-  const knownLoads: { bodies: [string, number][]; Fx: number; Fz: number; at?: { x: number; z: number }; M: number }[] = [];
+  const knownLoads: { id?: string; bodies: [string, number][]; Fx: number; Fz: number; at?: { x: number; z: number }; M: number }[] = [];
+  const o = input.moment_about;
   for (const k of input.known) {
     const c = forceComponents(k);
     if (Array.isArray(c)) return { status: "invalid", message: c.map((m) => `${m.field}: ${m.reason}`).join(" ") };
     const bodies = resolve(k.body, undefined, k.id);
     if (typeof bodies === "string") return { status: "invalid", message: bodies };
     if (needsPoint(bodies) && !k.at) return { status: "invalid", message: `${k.id}: angrepspunkt (at) trengs for et stivt legeme.` };
-    knownLoads.push({ bodies, Fx: c.Fx, Fz: c.Fz, at: k.at, M: 0 });
+    knownLoads.push({ id: k.id, bodies, Fx: c.Fx, Fz: c.Fz, at: k.at, M: 0 });
   }
   for (const m of input.known_moments) {
     const bodies = resolve(m.body, undefined, m.id);
@@ -199,7 +207,7 @@ export function solveEquilibrium(input: EquilibriumInput): EquilibriumOutcome {
   for (const u of input.unknowns) {
     const bodies = resolve(u.body, u.between, u.id);
     if (typeof bodies === "string") return { status: "invalid", message: bodies };
-    if (u.type !== "moment" && needsPoint(bodies) && !u.at) return { status: "invalid", message: `${u.id}: angrepspunkt (at) trengs for et stivt legeme.` };
+    if (u.type !== "moment" && u.type !== "position" && needsPoint(bodies) && !u.at) return { status: "invalid", message: `${u.id}: angrepspunkt (at) trengs for et stivt legeme.` };
     let err: string | undefined;
     if (u.type === "force") {
       const e = unitOf(u.dir);
@@ -207,6 +215,11 @@ export function solveEquilibrium(input: EquilibriumInput): EquilibriumOutcome {
       err = add({ id: u.id, kind: "force", ex: e.x, ez: e.z, at: u.at, bodies, sign: u.sign });
     } else if (u.type === "force_xz") {
       err = add({ id: `${u.id}.x`, kind: "force", ex: 1, ez: 0, at: u.at, bodies, sign: "any" }) ?? add({ id: `${u.id}.z`, kind: "force", ex: 0, ez: 1, at: u.at, bodies, sign: "any" });
+    } else if (u.type === "position") {
+      const k = knownLoads.find((x) => x.id === u.force);
+      if (!k) return { status: "invalid", message: `${u.id}: oppgi force, id til en kjent kraft som flyttes.` };
+      const d = unitOf(u.along) ?? { x: 1, z: 0 };
+      err = add({ id: u.id, kind: "position", ex: 0, ez: 0, bodies: k.bodies, sign: u.sign, mcoef: d.x * k.Fz - d.z * k.Fx });
     } else err = add({ id: u.id, kind: "moment", ex: 0, ez: 0, bodies, sign: u.sign });
     if (err) return { status: "invalid", message: err };
   }
@@ -267,10 +280,11 @@ export function solveEquilibrium(input: EquilibriumInput): EquilibriumOutcome {
       for (const [bb, s] of c.bodies) {
         if (bb !== b) continue;
         if (c.kind === "moment") mo.set(c.id, (mo.get(c.id) ?? 0) + s);
+        else if (c.kind === "position") mo.set(c.id, (mo.get(c.id) ?? 0) + s * c.mcoef!);
         else {
           fx.set(c.id, (fx.get(c.id) ?? 0) + s * c.ex);
           fz.set(c.id, (fz.get(c.id) ?? 0) + s * c.ez);
-          if (c.at) mo.set(c.id, (mo.get(c.id) ?? 0) + s * (c.at.x * c.ez - c.at.z * c.ex));
+          if (c.at) mo.set(c.id, (mo.get(c.id) ?? 0) + s * ((c.at.x - o.x) * c.ez - (c.at.z - o.z) * c.ex));
         }
       }
     }
@@ -279,12 +293,12 @@ export function solveEquilibrium(input: EquilibriumInput): EquilibriumOutcome {
         if (bb !== b) continue;
         rx -= s * k.Fx;
         rz -= s * k.Fz;
-        rm -= s * (k.M + (k.at ? k.at.x * k.Fz - k.at.z * k.Fx : 0));
+        rm -= s * (k.M + (k.at ? (k.at.x - o.x) * k.Fz - (k.at.z - o.z) * k.Fx : 0));
       }
     }
     eqs.push({ coef: fx, rhs: rx, label: `ΣFx = 0 (${b})`, scale: 1 });
     eqs.push({ coef: fz, rhs: rz, label: `ΣFz = 0 (${b})`, scale: 1 });
-    if (!particle.get(b)) eqs.push({ coef: mo, rhs: rm, label: `ΣM = 0 om origo (${b})`, scale: 1 / span });
+    if (!particle.get(b)) eqs.push({ coef: mo, rhs: rm, label: `ΣM = 0 om (${o.x}, ${o.z}) (${b})`, scale: 1 / span });
   }
   const all = [...eqs, ...rows.map((r) => ({ ...r, scale: 1 }))];
   const n = cols.length;
@@ -341,9 +355,13 @@ export function solveEquilibrium(input: EquilibriumInput): EquilibriumOutcome {
   const rel = Math.max(0, ...residuals.map((r, k) => Math.abs(r.value * all[k]!.scale) / loadScale));
   if (rel > 1e-9) {
     const bad = residuals.filter((r, k) => Math.abs(r.value * all[k]!.scale) / loadScale > 1e-9);
+    // Netto moment: restleddet i momentlikningen er ΣM av alle kreftene (med de ukjente så godt de passer).
+    const turn = bad
+      .filter((r) => r.equation.startsWith("ΣM"))
+      .map((r) => `${r.equation.replace(" = 0", "")}: netto moment ${Number(r.value.toPrecision(6))} (${r.value > 0 ? "legemet dreier mot klokka" : "legemet dreier med klokka"})`);
     return {
       status: "not_in_equilibrium",
-      message: `Det finnes ingen løsning som oppfyller alle likningene (${m} likninger, ${n} ukjente). Legemet er ikke i likevekt med disse kreftene, f.eks. vil det velte eller gli: ${bad.map((r) => r.equation).join(", ")}.`,
+      message: `Legemet er ikke i likevekt med disse kreftene (${m} likninger, ${n} ukjente, ingen løsning oppfyller alle). ${turn.length ? turn.join("; ") + "." : `Ikke oppfylt: ${bad.map((r) => r.equation).join(", ")}.`}`,
       residuals: bad,
     };
   }
