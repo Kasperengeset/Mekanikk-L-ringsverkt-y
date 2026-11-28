@@ -35,7 +35,7 @@ export function EmbedApp({ payload, actions = {}, pending = false }: { payload: 
     <div className="embed" ref={ref}>
       <header className="embed-head">
         <span className="embed-brand">
-          Mekanikk-<span>intuisjon</span>
+          mek<span>intu</span>
         </span>
         <span className="embed-actions">
           {actions.fullscreen && (

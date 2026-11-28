@@ -72,7 +72,7 @@ const FAQ = [
   },
   {
     q: "Kan jeg bruke det i Claude?",
-    a: "Ja. Har du Claude, kan du legge til Mekanikk-intuisjon som egen connector. Da regner Claude med våre verktøy og viser figuren rett i chatten. Adressen står på kontosiden din.",
+    a: "Ja. Har du Claude, kan du legge til mekintu som egen connector. Da regner Claude med våre verktøy og viser figuren rett i chatten. Adressen står på kontosiden din.",
   },
   {
     q: "Hva skjer med oppgavene jeg laster opp?",
@@ -174,7 +174,7 @@ export function Landing() {
               Bruker du Claude?
             </h2>
             <p className="muted">
-              Legg til Mekanikk-intuisjon som connector i Claude. Da kommer tallene fra løseren vår, og figuren med diagrammer og snitt vises rett i
+              Legg til mekintu som connector i Claude. Da kommer tallene fra løseren vår, og figuren med diagrammer og snitt vises rett i
               chatten.
             </p>
           </div>

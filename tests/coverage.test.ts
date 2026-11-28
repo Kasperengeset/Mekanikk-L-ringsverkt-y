@@ -278,6 +278,28 @@ describe("likevekt av frie legemer", () => {
     expect(two.v("P")).toBeCloseTo(40, 9);
   });
 
+  it("vektstang om et ledd: netto moment og dreieretning, og hvor en last må flyttes for likevekt", () => {
+    const lever = {
+      units: { length: "m", force: "kN" },
+      moment_about: { x: 2, z: 0 },
+      known: [
+        { id: "F1", magnitude: 1, angle_deg: -90, at: { x: 0, z: 0 } },
+        { id: "F2", magnitude: 2, angle_deg: -90, at: { x: 1, z: 0 } },
+        { id: "F5", magnitude: 5, angle_deg: -90, at: { x: 2, z: 0 } },
+        { id: "F3", magnitude: 3, angle_deg: -90, at: { x: 3, z: 0 } },
+        { id: "F4", magnitude: 1, angle_deg: 90, at: { x: 4, z: 0 } },
+      ],
+      unknowns: [{ id: "A", type: "force_xz", at: { x: 2, z: 0 } }],
+    };
+    const no = solveEquilibrium(EquilibriumInput.parse(lever));
+    expect(no.status).toBe("not_in_equilibrium");
+    if (no.status !== "not_in_equilibrium") throw new Error();
+    expect(no.message).toMatch(/netto moment 3 \(legemet dreier mot klokka\)/);
+    const moved = eq({ ...lever, unknowns: [...lever.unknowns, { id: "s", type: "position", force: "F5" }] });
+    expect(moved.v("s")).toBeCloseTo(0.6, 9);
+    expect(moved.v("A.z")).toBeCloseTo(10, 9);
+  });
+
   it("melder når legemet ikke kan være i likevekt, og når det er for mange ukjente", () => {
     const no = solveEquilibrium(
       EquilibriumInput.parse({
