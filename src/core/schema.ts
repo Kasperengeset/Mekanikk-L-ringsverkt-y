@@ -112,6 +112,12 @@ export const Support = z.strictObject({
     .describe("Bare for roller: helningen til underlaget i grader, mot klokka fra +x. 0 = horisontalt underlag (vertikal reaksjon)."),
 });
 
+export const Spring = z.strictObject({
+  node: Id,
+  direction: z.enum(["x", "y", "rz"]).describe("x/y: fjær i den retningen (f.eks. en underliggende bjelke modellert som fjær). rz: rotasjonsfjær."),
+  k: Positive.describe("Fjærstivhet i units.force/units.length (rz: units.force·units.length per radian)."),
+});
+
 export const PointLoad = z.strictObject({
   id: Id,
   type: z.literal("point"),
@@ -198,6 +204,7 @@ export const Model = z.strictObject({
   members: z.array(Member),
   sections: z.array(Section).default([]),
   supports: z.array(Support),
+  springs: z.array(Spring).default([]).describe("Elastiske opplagre (fjærer). Utelates når oppgaven ikke har fjærer."),
   loads: z.array(Load),
   asked: z.array(Asked).default([]),
   provenance: z.array(Provenance).default([]),
@@ -222,6 +229,7 @@ export type Section = z.infer<typeof Section>;
 export type SectionShape = z.infer<typeof SectionShape>;
 export type SupportType = z.infer<typeof SupportType>;
 export type Support = z.infer<typeof Support>;
+export type Spring = z.infer<typeof Spring>;
 export type PointLoad = z.infer<typeof PointLoad>;
 export type DistributedLoad = z.infer<typeof DistributedLoad>;
 export type MomentLoad = z.infer<typeof MomentLoad>;

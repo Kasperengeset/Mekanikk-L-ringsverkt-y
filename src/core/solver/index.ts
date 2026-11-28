@@ -36,6 +36,15 @@ export interface Reaction {
   M: number;
 }
 
+export interface SpringForce {
+  node: string;
+  direction: "x" | "y" | "rz";
+  /** Kraften (eller momentet) fra fjæren på konstruksjonen, SI. */
+  force: number;
+  /** Forskyvningen (eller rotasjonen) i fjæren, SI. */
+  displacement: number;
+}
+
 export interface MemberResult {
   id: string;
   kind: "beam" | "truss";
@@ -73,6 +82,7 @@ export type SolveResult =
       determinacy: Determinacy;
       displacements: Record<string, { ux: number; uy: number; rz: number }>;
       reactions: Reaction[];
+      springs: SpringForce[];
       members: MemberResult[];
       equilibrium: Equilibrium;
       /** true når minst ett element mangler oppgitt tverrsnitt: formen er riktig, men ikke størrelsen. */
@@ -171,6 +181,10 @@ export function solve(model: Model): SolveResult {
     } else F[3 * n + 2]! += load.M;
   }
 
+  // --- Fjærer: stivheten legges rett på diagonalen (globale akser)
+  const springDof = (sp: { node: string; direction: "x" | "y" | "rz" }) => 3 * index.get(sp.node)! + { x: 0, y: 1, rz: 2 }[sp.direction];
+  for (const sp of si.springs ?? []) K[springDof(sp)]![springDof(sp)]! += sp.k;
+
   // --- Skrå rullelagre: roter (u, v) til (t, n) i noden
   const rotated = new Map<number, { c: number; s: number }>();
   for (const sup of si.supports) {
@@ -217,9 +231,10 @@ export function solve(model: Model): SolveResult {
     if (!m.release?.j) rigidEnds[index.get(m.j)!]++;
   }
   const inactive = new Set<number>();
+  const springRot = new Set((si.springs ?? []).filter((sp) => sp.direction === "rz").map((sp) => springDof(sp)));
   for (let n = 0; n < nodes.length; n++) {
     const dof = 3 * n + 2;
-    if (rigidEnds[n] > 0 || restrained.has(dof)) continue;
+    if (rigidEnds[n] > 0 || restrained.has(dof) || springRot.has(dof)) continue;
     if (Math.abs(F[dof]!) > 0) {
       return {
         status: "mechanism",
@@ -300,13 +315,18 @@ export function solve(model: Model): SolveResult {
     };
   });
 
-  const equilibrium = checkEquilibrium(si, elements, reactions, index);
+  const springs: SpringForce[] = (si.springs ?? []).map((sp) => {
+    const d = u[springDof(sp)]!;
+    return { node: sp.node, direction: sp.direction, force: -sp.k * d, displacement: d };
+  });
+  const asReactions: Reaction[] = springs.map((sp) => ({ node: sp.node, Fx: sp.direction === "x" ? sp.force : 0, Fy: sp.direction === "y" ? sp.force : 0, M: sp.direction === "rz" ? sp.force : 0 }));
+  const equilibrium = checkEquilibrium(si, elements, [...reactions, ...asReactions], index);
   if (equilibrium.relative > EQUILIBRIUM_TOL) return { status: "equilibrium_failed", equilibrium };
 
   const displacements: Record<string, { ux: number; uy: number; rz: number }> = {};
   nodes.forEach((n, k) => (displacements[n.id] = { ux: u[3 * k]!, uy: u[3 * k + 1]!, rz: inactive.has(3 * k + 2) ? 0 : u[3 * k + 2]! }));
   const deformationQualitative = elements.some((e) => e.section.assumed);
-  return { status: "ok", determinacy, displacements, reactions, members, equilibrium, deformationQualitative };
+  return { status: "ok", determinacy, displacements, reactions, springs, members, equilibrium, deformationQualitative };
 }
 
 /**

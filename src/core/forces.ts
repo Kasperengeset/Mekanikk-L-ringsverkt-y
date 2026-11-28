@@ -33,6 +33,7 @@ export const ForceSystemInput = z.strictObject({
   units: z.strictObject({ length: LengthUnit, force: ForceUnit }).describe("Enhetene tallene i oppgaven står i."),
   forces: z.array(ForceSpec).min(1).describe("Kreftene som virker, hver gitt slik oppgaven gir den."),
   moment_about: Point.optional().describe("Punktet momentet regnes om (x, z). Utelates hvis oppgaven ikke spør om moment."),
+  axes_angle_deg: Num.optional().describe("Gir også komponentene i et rotert aksesystem t–n: t-aksen har denne vinkelen mot klokka fra +x, n står 90° mot klokka fra t. F.eks. langs og normalt på et skråplan eller en skrå søyle."),
 });
 
 export type ForceSpec = z.infer<typeof ForceSpec>;
@@ -53,6 +54,10 @@ export interface ForceSystemResult {
   resultant: { Rx: number; Rz: number; R: number; angle_deg: number };
   /** Moment om moment_about (mot klokka positivt), når alle kreftene har angrepspunkt. */
   moment?: { about: { x: number; z: number }; M: number };
+  /** Komponentene i det roterte aksesystemet t–n, når axes_angle_deg er oppgitt. */
+  rotated?: { angle_deg: number; forces: { id: string; Ft: number; Fn: number }[]; Rt: number; Rn: number };
+  /** Resultantens angrepslinje når alle kreftene har angrepspunkt: momentet om origo og skjæringen med aksene. */
+  line_of_action?: { M_origin: number; x_at_z0?: number; z_at_x0?: number };
   /** true når R (og M, hvis regnet) er null innenfor toleransen: systemet er i likevekt. */
   equilibrium: boolean;
   /** Kontroll: summen av komponentene minus resultanten, relativt. Skal være ~0. */
@@ -132,11 +137,31 @@ export function solveForceSystem(input: ForceSystemInput): ForceSystemOutcome {
   const spans = input.forces.flatMap((f) => (f.at ? [Math.abs(f.at.x), Math.abs(f.at.z)] : []));
   const lengthScale = Math.max(1, ...spans);
   const equilibrium = R <= 1e-9 * scale && (!moment || Math.abs(moment.M) <= 1e-9 * scale * lengthScale);
+  let rotated: ForceSystemResult["rotated"];
+  if (input.axes_angle_deg !== undefined) {
+    const t = { x: Math.cos(input.axes_angle_deg * RAD), z: Math.sin(input.axes_angle_deg * RAD) };
+    const n = { x: -t.z, z: t.x };
+    const proj = (fx: number, fz: number) => ({ Ft: fx * t.x + fz * t.z, Fn: fx * n.x + fz * n.z });
+    const r = proj(Rx, Rz);
+    rotated = { angle_deg: input.axes_angle_deg, forces: forces.map((f) => ({ id: f.id, ...proj(f.Fx, f.Fz) })), Rt: r.Ft, Rn: r.Fn };
+  }
+  let line_of_action: ForceSystemResult["line_of_action"];
+  if (input.forces.length > 0 && input.forces.every((f) => f.at) && R > 1e-12 * scale) {
+    let M0 = 0;
+    input.forces.forEach((spec, k) => (M0 += spec.at!.x * forces[k]!.Fz - spec.at!.z * forces[k]!.Fx));
+    line_of_action = {
+      M_origin: M0,
+      ...(Math.abs(Rz) > 1e-12 * scale ? { x_at_z0: M0 / Rz } : {}),
+      ...(Math.abs(Rx) > 1e-12 * scale ? { z_at_x0: -M0 / Rx } : {}),
+    };
+  }
   return {
     status: "ok",
     forces,
     resultant: { Rx, Rz, R, angle_deg: R > 0 ? normAngle(Math.atan2(Rz, Rx) / RAD) : 0 },
     ...(moment ? { moment } : {}),
+    ...(rotated ? { rotated } : {}),
+    ...(line_of_action ? { line_of_action } : {}),
     equilibrium,
     residual,
   };

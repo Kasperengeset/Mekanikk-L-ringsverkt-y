@@ -13,7 +13,8 @@ connector, logger inn med brukeren sin hos oss, og Claude kaller verktøyene vå
 | `server/platform/mcp.ts` | Generisk: fagmoduler, CORS, token → bruker, kvote. |
 | `server/platform/oauth.ts` | Validerer Supabase-tokens lokalt mot JWKS (ES256), utsteder `<supabase>/auth/v1`, publikum `authenticated`. |
 | `server/platform/entitlements.ts` | Abonnement og ukekvote via `consume_task` (`supabase/migrations/0002_entitlements.sql`). |
-| `server/modules/mechanics/tools.ts` | Mekanikk-verktøyene: `force_system`, `solve_structure`. |
+| `server/modules/mechanics/tools.ts` | Mekanikk-verktøyene `force_system` (med figur, t–n-akser og angrepslinje) og `solve_structure` (også forskyvninger, spenninger, forlengelser og fjærer). |
+| `server/modules/mechanics/more-tools.ts` | `solve_equilibrium` (frie legemer, friksjon, velting, taufriksjon, flere legemer), `section_properties`, `strength`, `design_section`, `load_helper`, `solve_space_cantilever`. Regningen ligger i `src/core/` (equilibrium, section-props, strength, design, load-helper, space). |
 | `src/ui/site/ConsentPage.tsx` | `/oauth/samtykke`: studenten godkjenner at Claude får tilgang. |
 | `src/ui/embed/` | Visningen i chatten (MCP Apps): kraftsystemet, eller konstruksjonen med diagrammer og snitt i 3D. |
 | `vite.embed.config.ts` | Bygger visningen til én HTML-fil, `dist/mcp-ui/visning.html` (alt inlinet). |
