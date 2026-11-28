@@ -11,11 +11,13 @@ import { z } from "zod";
 import { solveForceSystem, ForceSystemInput, type ForceComponents } from "../../../src/core/forces.js";
 import { Member, Model, Node, Support, type PointLoad } from "../../../src/core/schema.js";
 import { validateModel } from "../../../src/core/validate.js";
-import { solve } from "../../../src/core/solver/index.js";
+import { evalPoly, solve } from "../../../src/core/solver/index.js";
+import { sectionGeometry } from "../../../src/core/stress.js";
 import { forceFactor, lengthFactor } from "../../../src/core/units.js";
 import { formatNumber } from "../../../src/ui/format.js";
 import { forcesLink, modelLink } from "../../../src/ui/share.js";
 import type { SubjectModule, ToolContext, ToolDefinition } from "../../platform/mcp.js";
+import { moreTools } from "./more-tools.js";
 
 /** Visningen i chatten for begge verktøyene (src/ui/embed, bygd til dist/mcp-ui/visning.html). */
 export const VIEW_URI = "ui://mekanikk/visning.html";
@@ -107,6 +109,21 @@ export const forceSystemTool: ToolDefinition<typeof ForceToolInput> = {
       ...(r.moment
         ? [`Moment om (${fmt(r.moment.about.x)}, ${fmt(r.moment.about.z)}) ${input.units.length}: M = ${fmt(r.moment.M)} ${u}${input.units.length} (positivt mot klokka).`]
         : []),
+      ...(r.rotated
+        ? [
+            `Komponenter i t–n-aksene (t ${fmt(r.rotated.angle_deg)}° fra +x, n 90° mot klokka fra t):`,
+            ...r.rotated.forces.map((x) => `- ${x.id}: ${x.id}t = ${fmt(x.Ft)} ${u}, ${x.id}n = ${fmt(x.Fn)} ${u}`),
+            `- R: Rt = ${fmt(r.rotated.Rt)} ${u}, Rn = ${fmt(r.rotated.Rn)} ${u}`,
+          ]
+        : []),
+      ...(r.line_of_action
+        ? [
+            `Resultantens angrepslinje: moment om origo M0 = ${fmt(r.line_of_action.M_origin)} ${u}${input.units.length}` +
+              (r.line_of_action.x_at_z0 !== undefined ? `, krysser x-aksen i x = ${fmt(r.line_of_action.x_at_z0)} ${input.units.length}` : "") +
+              (r.line_of_action.z_at_x0 !== undefined ? `, krysser z-aksen i z = ${fmt(r.line_of_action.z_at_x0)} ${input.units.length}` : "") +
+              ".",
+          ]
+        : []),
       r.equilibrium ? "Systemet er i likevekt (R = 0)." : "Systemet er ikke i likevekt (R ≠ 0).",
       ...(fig && "problems" in fig
         ? [`Figuren ble ikke tegnet (bare kreftene vises): ${fig.problems.join(" ")} Rett figure og kall verktøyet på nytt hvis konstruksjonen skal vises.`]
@@ -139,6 +156,13 @@ export interface StructureSummary {
   }[];
   equilibrium_residual: number;
   open_url: string;
+  /** Forskyvninger i nodene (mm) og rotasjoner (rad). quantitative = false når tverrsnitt mangler (bare formen er riktig). */
+  displacements: { quantitative: boolean; nodes: { node: string; ux: number; uz: number; rot: number }[] };
+  /** Største normalspenning per element (MPa), når tverrsnittet er oppgitt. */
+  stresses: { member: string; sigma_max: number; at: number; fiber: "top" | "bottom"; sigma_min: number; at_min: number }[];
+  /** Forlengelse av staver (mm), når tverrsnittet er oppgitt. */
+  elongations: { member: string; dL: number }[];
+  springs: { node: string; direction: string; force: number; displacement: number }[];
 }
 
 /** Løser modellen og gjør resultatene om til oppgavens enheter. */
@@ -156,10 +180,50 @@ export function solveStructureModel(model: Model, origin: string): StructureSumm
     min: e.min.value / k,
     at_min: e.min.x / l,
   });
+  const quantitative = !r.deformationQualitative;
+  const sectionOf = (memberId: string) => {
+    const sid = model.members.find((m) => m.id === memberId)?.section;
+    const sec = sid ? model.sections.find((x) => x.id === sid) : undefined;
+    return sec && !sec.assumed ? sec : undefined;
+  };
+  const stresses: StructureSummary["stresses"] = [];
+  const elongations: StructureSummary["elongations"] = [];
+  for (const m of r.members) {
+    const sec = sectionOf(m.id);
+    if (!sec) continue;
+    const { A, I, E } = m.section;
+    if (m.kind === "truss") {
+      const N = evalPoly(m.pieces[0]!.N, 0);
+      elongations.push({ member: m.id, dL: ((N * m.length) / (E * A)) * 1e3 });
+    }
+    const g = sectionGeometry(sec);
+    let best = { v: -Infinity, x: 0, fiber: "top" as "top" | "bottom" };
+    let worst = { v: Infinity, x: 0 };
+    for (const p of m.pieces) {
+      for (let k = 0; k <= 200; k++) {
+        const x = p.x0 + ((p.x1 - p.x0) * k) / 200;
+        const N = evalPoly(p.N, x);
+        const M = m.kind === "truss" ? 0 : evalPoly(p.M, x);
+        for (const [fiber, y] of [["top", g.top], ["bottom", g.bottom]] as const) {
+          const sgm = (N / A - (M * y) / I) / 1e6;
+          if (sgm > best.v) best = { v: sgm, x, fiber };
+          if (sgm < worst.v) worst = { v: sgm, x };
+        }
+      }
+    }
+    stresses.push({ member: m.id, sigma_max: best.v, at: best.x / l, fiber: best.fiber, sigma_min: worst.v, at_min: worst.x / l });
+  }
   return {
     status: "ok",
     units: model.units,
     determinacy: { classification: r.determinacy.classification, n_s: r.determinacy.n_s },
+    displacements: {
+      quantitative,
+      nodes: Object.entries(r.displacements).map(([node, d]) => ({ node, ux: d.ux * 1e3, uz: d.uy * 1e3, rot: d.rz })),
+    },
+    stresses,
+    elongations,
+    springs: r.springs.map((sp) => ({ node: sp.node, direction: sp.direction, force: sp.direction === "rz" ? sp.force / (f * l) : sp.force / f, displacement: sp.direction === "rz" ? sp.displacement : sp.displacement * 1e3 })),
     reactions: r.reactions.map((x) => ({ node: x.node, H: x.Fx / f, V: x.Fy / f, M: x.M / (f * l) })),
     members: r.members.map((m) => ({
       id: m.id,
@@ -197,6 +261,21 @@ function structureText(s: StructureSummary, model: Model): string {
       return m.kind === "truss" ? `- ${m.id} (stav, ${fmt(m.length)} ${L}): N = ${val(m.N.max)} ${F}` : `- ${m.id} (${fmt(m.length)} ${L}): ${part("N", F)}; ${part("V", F)}; ${part("M", `${F}${L}`)}`;
     }),
     "Fortegn: N > 0 er strekk. dM/dx = V. M > 0 gir strekk på høyre side sett fra i mot j (underkant for en bjelke tegnet fra venstre mot høyre).",
+    ...(s.springs.length ? ["Fjærer:", ...s.springs.map((sp) => `- ${sp.node} (${sp.direction}): kraft ${val(sp.force)} ${sp.direction === "rz" ? `${F}${L}` : F}, forskyvning ${fmt(sp.displacement)} ${sp.direction === "rz" ? "rad" : "mm"}`)] : []),
+    ...(s.displacements.quantitative
+      ? [
+          "Forskyvninger i nodene (ux mot høyre, uz oppover, rotasjon mot klokka):",
+          ...s.displacements.nodes.map((d) => `- ${d.node}: ux = ${fmt(Math.abs(d.ux) < 1e-9 ? 0 : d.ux)} mm, uz = ${fmt(Math.abs(d.uz) < 1e-9 ? 0 : d.uz)} mm, θ = ${fmt(Math.abs(d.rot) < 1e-12 ? 0 : d.rot)} rad`),
+          "Trengs forskyvningen i et punkt inne i et element (f.eks. midtsnitt), legg en node der og kall på nytt.",
+        ]
+      : ["Forskyvninger er ikke oppgitt: minst ett element mangler tverrsnitt og E (sections med shape og E i Pa). Formen i figuren er bare kvalitativ."]),
+    ...(s.elongations.length ? ["Forlengelse av staver (ΔL = NL/EA):", ...s.elongations.map((e) => `- ${e.member}: ΔL = ${fmt(e.dL)} mm`)] : []),
+    ...(s.stresses.length
+      ? [
+          "Normalspenning σ = N/A ± M/W (strekk positiv), største og minste per element:",
+          ...s.stresses.map((st) => `- ${st.member}: σ_maks = ${fmt(st.sigma_max)} MPa (${st.fiber === "top" ? "øvre" : "nedre"} fiber, x = ${fmt(st.at)} ${L}), σ_min = ${fmt(st.sigma_min)} MPa (x = ${fmt(st.at_min)} ${L})`),
+        ]
+      : []),
     `Har studenten ${new URL(s.open_url).origin}/app åpen og er innlogget, vises konstruksjonen der automatisk.`,
     EXPLAIN,
   ];
@@ -210,6 +289,8 @@ export const solveStructureTool: ToolDefinition<typeof StructureInput> = {
     "Bruk dette verktøyet hver gang en mekanikkoppgave har en bjelke, ramme eller et fagverk med opplagre og laster: opplagerkrefter, stavkrefter, snittkrefter N, V og M, diagrammer eller statisk bestemthet.",
     "Det løser konstruksjonen med en verifisert løser (direkte stivhetsmetode, eksakte snittkrefter, likevektskontroll). Regn ikke reaksjoner eller snittkrefter selv, heller ikke enkle; bygg forklaringen på svaret herfra.",
     "Fyll ut modellen ut fra oppgaven: koordinater og laster i oppgavens egne enheter (units), y oppover (kursets z), vinkler mot klokka fra +x.",
+    "Spør oppgaven om forskyvninger, rotasjoner, forlengelser eller spenninger, gi tverrsnittet (sections med shape, f.eks. profile IPE300 eller rectangle, og E i Pa, assumed: false); svaret gir da forskyvninger i nodene og største normalspenning per element. Legg en node der forskyvningen skal leses av (f.eks. midtsnitt).",
+    "En underliggende bjelke eller annen elastisk støtte kan gis som fjær (springs: node, retning, stivhet k).",
     "Spør studenten hvis noe er uklart i figuren (opplagertype, mål, retning på last) i stedet for å anta.",
     "Svaret vises som en interaktiv figur i chatten (konstruksjon, N/V/M-diagrammer, snitt i 3D) og har en lenke til fullskjermvisning.",
   ].join(" "),
@@ -247,11 +328,18 @@ export const mechanics: SubjectModule = {
   title: "Mekanikk (statikk)",
   instructions: [
     "Mekanikk-intuisjon gir verifiserte beregninger for statikk på nivå med TKT4116 Mekanikk 1 ved NTNU.",
-    "Når studenten spør om en statikkoppgave, skal tallene alltid komme fra verktøyene, også når regningen er enkel: force_system for kraftsystemer (dekomponering, resultant, moment), solve_structure for bjelker, rammer og fagverk. Kall verktøyet før du regner noe selv.",
+    "Når studenten spør om en mekanikkoppgave, skal tallene alltid komme fra verktøyene, også når regningen er enkel. Kall verktøyet før du regner noe selv:",
+    "force_system for kjente krefter (dekomponering, også langs et skråplan, resultant og angrepslinje, moment);",
+    "solve_equilibrium for ukjente krefter på frie legemer (skråplan, kabler, friksjon, velting, tau over trommel, flere legemer);",
+    "solve_structure for bjelker, rammer og fagverk (opplagerkrefter, stavkrefter, N/V/M, forskyvninger og spenninger når tverrsnitt og E er oppgitt, fjæropplager);",
+    "load_helper for vanntrykk, egenvekt og fordelte laster q(x) før solve_structure;",
+    "section_properties for areal, arealsenter, I og W (Steiner); design_section for nødvendig dimensjon og kapasitet ut fra fy;",
+    "strength for formler i fasthetslære (spenning/tøyning, temperatur, skjær, torsjon, krumning, skjev bøyning, elastisk linje);",
+    "solve_space_cantilever for romlige utkragere med bøyning og torsjon. En oppgave kan trenge flere verktøy etter hverandre.",
     "Tolk oppgaven (figur eller tekst) til verktøyets skjema; spør studenten når figuren er uklar.",
     "Forklar ut fra verktøyets resultater og bruk kursets begreper (fritt legeme, likevektslikninger, snittmetoden). Ta alltid med lenken til den interaktive figuren fra verktøysvaret i svaret ditt.",
   ].join(" "),
-  tools: [forceSystemTool as unknown as ToolDefinition, solveStructureTool as unknown as ToolDefinition],
+  tools: [forceSystemTool as unknown as ToolDefinition, solveStructureTool as unknown as ToolDefinition, ...moreTools],
   resources: [
     {
       uri: VIEW_URI,

@@ -168,7 +168,8 @@ export function validateModel(model: Model): ValidationResult {
       warn("disconnected", "Konstruksjonen består av flere deler som ikke henger sammen.");
   }
 
-  if (model.supports.length === 0) error("no_supports", "Modellen har ingen opplagre.");
+  if (model.supports.length === 0 && (model.springs ?? []).length === 0) error("no_supports", "Modellen har ingen opplagre.");
+  for (const sp of model.springs ?? []) if (!model.nodes.some((n) => n.id === sp.node)) error("unknown_node", `Fjæren står i ukjent node '${sp.node}'.`, sp.node);
   if (model.members.length === 0) error("no_members", "Modellen har ingen elementer.");
 
   const ok = !issues.some((i) => i.level === "error");
@@ -200,6 +201,7 @@ export function determinacy(model: Model): Determinacy {
   }
   const supportAt = new Map(model.supports.map((s) => [s.node, s.type]));
   for (const s of model.supports) unknowns += REACTIONS[s.type];
+  unknowns += (model.springs ?? []).length;
   for (const n of model.nodes) {
     equations += 2;
     if ((rigidEnds.get(n.id) ?? 0) > 0 || supportAt.get(n.id) === "fixed") equations += 1;

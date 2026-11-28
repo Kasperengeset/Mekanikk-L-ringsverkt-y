@@ -52,10 +52,19 @@ describe("MCP-serveren (åpen, lokal utvikling)", () => {
   it("lister verktøyene med beskrivelser og JSON Schema", async () => {
     const client = await connect(handler);
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["force_system", "solve_structure"]);
+    expect(tools.map((t) => t.name)).toEqual([
+      "force_system",
+      "solve_structure",
+      "solve_equilibrium",
+      "section_properties",
+      "strength",
+      "design_section",
+      "load_helper",
+      "solve_space_cantilever",
+    ]);
     for (const t of tools) {
       expect(t.inputSchema.type).toBe("object");
-      expect(t.description).toMatch(/studenten/);
+      expect(t.description).toMatch(/Bruk dette verktøyet/);
       expect(t.annotations?.readOnlyHint).toBe(true);
     }
     expect(client.getInstructions()).toMatch(/tallene alltid komme fra verktøyene/);
@@ -65,7 +74,9 @@ describe("MCP-serveren (åpen, lokal utvikling)", () => {
     const loadAsset = vi.fn(async (url: string) => `<!doctype html><p>${url}</p>`);
     const client = await connect(createMcpHandler({ modules: [mechanics], loadAsset, log: () => {} }));
     const { tools } = await client.listTools();
-    for (const t of tools) expect(t._meta).toMatchObject({ ui: { resourceUri: "ui://mekanikk/visning.html" }, "ui/resourceUri": "ui://mekanikk/visning.html" });
+    const withView = tools.filter((t) => ["force_system", "solve_structure", "solve_equilibrium"].includes(t.name));
+    expect(withView).toHaveLength(3);
+    for (const t of withView) expect(t._meta).toMatchObject({ ui: { resourceUri: "ui://mekanikk/visning.html" }, "ui/resourceUri": "ui://mekanikk/visning.html" });
     const { resources } = await client.listResources();
     expect(resources).toEqual([expect.objectContaining({ uri: "ui://mekanikk/visning.html", mimeType: "text/html;profile=mcp-app" })]);
     const read = await client.readResource({ uri: "ui://mekanikk/visning.html" });
@@ -147,6 +158,38 @@ describe("MCP-serveren (åpen, lokal utvikling)", () => {
     expect(r.structuredContent).toMatchObject({ view: "forces", resultant: { R: 600 } });
     expect((r.structuredContent as { model?: unknown }).model).toBeUndefined();
     expect(textOf(r)).toMatch(/Figuren ble ikke tegnet.*load_node «A»/);
+  });
+
+  it("de nye verktøyene svarer gjennom MCP med tall og forklaringsinstruks", async () => {
+    const client = await connect(handler);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = await client.callTool({ name, arguments: args });
+      expect(r.isError ?? false, `${name}: ${textOf(r)}`).toBe(false);
+      expect(textOf(r)).toMatch(/Ikke regn dem på nytt/);
+      return textOf(r);
+    };
+    expect(
+      await call("solve_equilibrium", {
+        units: { length: "m", force: "N" },
+        bodies: [{ id: "kloss", particle: true }],
+        known: [{ id: "W", magnitude: 100, angle_deg: -90 }],
+        unknowns: [{ id: "P", type: "force", dir: { angle_deg: 30 } }],
+        contacts: [{ id: "plan", normal: { angle_deg: 120 }, mu: 0.3, mode: "impending", motion: { angle_deg: 30 } }],
+      }),
+    ).toMatch(/P = 75,98 N/);
+    expect(await call("section_properties", { unit: "mm", parts: [{ shape: "rect", b: 100, h: 200, z: 100 }] })).toMatch(/Iy = 66670000 mm⁴/);
+    expect(await call("strength", { calculation: { case: "shear", force_unit: "kN", V: 3, section: { D: 4 }, planes: 2 } })).toMatch(/τ_middel = 119,4 MPa/);
+    expect(await call("design_section", { N: 160, fy: 355, section: { type: "round", find: "D" } })).toMatch(/Ø24/);
+    expect(await call("load_helper", { load: { case: "function", terms: [{ c: 8, p: 0.4 }], from: 0, to: 10 } })).toMatch(/R = 143,5/);
+    expect(
+      await call("solve_space_cantilever", {
+        units: { length: "m", force: "kN" },
+        nodes: [{ id: "A", x: 0, y: 0, z: 0 }, { id: "B", x: 2, y: 0, z: 0 }, { id: "C", x: 2, y: 1, z: 0 }],
+        members: [{ id: "AB", i: "A", j: "B" }, { id: "BC", i: "B", j: "C" }],
+        fixed: "A",
+        loads: [{ node: "C", Fz: -25 }],
+      }),
+    ).toMatch(/moment \(Mx, My, Mz\) = \(25, -50, 0\) kNm/);
   });
 
   it("force_system: manglende retning gir missing_fields, ikke en antakelse", async () => {

@@ -38,6 +38,7 @@ export function toSI(model: Model): Model {
     units: SI_UNITS,
     nodes: model.nodes.map((n) => ({ ...n, x: n.x * l, y: n.y * l })),
     loads: model.loads.map((load) => scaleLoad(load, f, l)),
+    springs: (model.springs ?? []).map((s) => ({ ...s, k: s.direction === "rz" ? s.k * f * l : (s.k * f) / l })),
   };
 }
 
